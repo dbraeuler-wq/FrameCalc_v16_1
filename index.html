@@ -651,5 +651,102 @@ async function exportPDF(){
   pdf.save(kom + '.pdf');
 }
 </script>
+
+<!-- FrameCalc auto-patch: Berechnen/Leeren & Fensteranzahl wiring (no UI changes) -->
+<script>
+(function(){
+  function round05(x){ return Math.round(x*2)/2; }
+  function getIndexFromCard(card){
+    let idx=null;
+    if(!card) return null;
+    const inputs = card.querySelectorAll('input[id], select[id], textarea[id]');
+    inputs.forEach(inp=>{
+      const m = (inp.id||'').match(/_(\d+)$|(\d+)$/);
+      if(m && !idx){ idx = +(m[1] || m[2]); }
+    });
+    return idx;
+  }
+  function callCalc(idx){
+    try{
+      if (typeof showResult === 'function') { showResult(idx); return; }
+      if (typeof calcOne === 'function'){
+        const r = calcOne(idx);
+        const res = document.getElementById('res_'+idx) || document.querySelector('[id^=res_]');
+        if (res){
+          res.classList.remove('hidden');
+          if (r && r.bestellB!=null && r.bestellH!=null){
+            res.innerHTML = '<strong>Bestellmaß:</strong> '+(round05(r.bestellB)).toFixed(1)+' × '+(round05(r.bestellH)).toFixed(1)+' mm';
+          } else {
+            res.innerHTML = 'Berechnet.';
+          }
+        }
+        return;
+      }
+    }catch(e){ console.warn('FrameCalc callCalc error', e); }
+  }
+  function clearCard(card){
+    try{
+      const scope = card || document;
+      const inputs = scope.querySelectorAll('input, select, textarea');
+      inputs.forEach(el=>{
+        if(el.type==='file'){ el.value=''; }
+        else if(el.tagName==='SELECT'){ el.selectedIndex = 0; }
+        else { el.value=''; }
+      });
+      const res = scope.querySelector('[id^=res_], .result, .output');
+      if(res){ res.innerHTML=''; res.classList.add('hidden'); }
+    }catch(e){ console.warn('FrameCalc clearCard error', e); }
+  }
+  function attach(){
+    // Wire all "Berechnen" / "Leeren" buttons (delegation-safe)
+    document.querySelectorAll('button').forEach(btn=>{
+      if(btn._fc_patched) return;
+      const label = (btn.textContent||btn.value||'').trim().toLowerCase();
+      if(/berechnen/.test(label)){
+        btn.addEventListener('click', (e)=>{
+          const card = e.target.closest('.window-form, .card, .border, [data-window], [id^=card_], section, div');
+          const idx = getIndexFromCard(card) || 1;
+          callCalc(idx);
+        });
+        btn._fc_patched = true;
+      } else if(/leeren|reset|zurücksetzen/.test(label)){
+        btn.addEventListener('click', (e)=>{
+          const card = e.target.closest('.window-form, .card, .border, [data-window], [id^=card_], section, div');
+          clearCard(card);
+        });
+        btn._fc_patched = true;
+      }
+    });
+    // Anzahl-Fenster -> rebuild
+    const count = document.getElementById('count');
+    if(count && !count._fc_patched){
+      count.addEventListener('change', ()=>{
+        if (typeof buildRows === 'function'){ buildRows(); setTimeout(attach, 50); }
+        else {
+          const rebuild = Array.from(document.querySelectorAll('button')).find(b=>/neu\s*aufbauen|aufbauen|generieren|erstellen/i.test(b.textContent||''));
+          if(rebuild){ rebuild.click(); setTimeout(attach, 100); }
+        }
+      });
+      count._fc_patched = true;
+    }
+    // optional: Gesamtberechnen Button
+    const all = document.getElementById('calcAllBtn');
+    if (all && !all._fc_patched){
+      all.addEventListener('click', ()=>{
+        if (typeof calcAll === 'function') calcAll();
+        else {
+          const n = parseInt((document.getElementById('count')?.value)||'0',10);
+          for(let i=1;i<=n;i++) callCalc(i);
+        }
+      });
+      all._fc_patched = true;
+    }
+  }
+  document.addEventListener('DOMContentLoaded', attach);
+  const mo = new MutationObserver(()=> attach());
+  mo.observe(document.body, {childList:true, subtree:true});
+})();
+</script>
+
 </body>
 </html>
